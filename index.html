@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ホッパーロング アトラクター アート</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: #000; }
+  canvas { display: block; }
+  input[type=range] { accent-color: #818cf8; }
+</style>
+</head>
+<body class="bg-black text-gray-100 min-h-screen">
+<div class="max-w-5xl mx-auto p-3">
+  <h1 class="text-xl font-bold text-center mb-1 text-indigo-300">🌌 ホッパーロング アトラクター — マーティン写像</h1>
+  <p class="text-center text-gray-500 text-xs mb-3">xₙ₊₁ = yₙ − sign(xₙ)√|bxₙ − c|　　yₙ₊₁ = a − xₙ</p>
+
+  <div class="flex flex-col lg:flex-row gap-3">
+    <!-- Controls -->
+    <div class="lg:w-72 space-y-3">
+      <div class="bg-gray-900 rounded-xl p-3 border border-gray-800">
+        <h2 class="text-xs font-semibold text-indigo-300 mb-3">パラメータ</h2>
+        <div class="space-y-3">
+          <div>
+            <label class="text-xs text-gray-400 flex justify-between"><span>a</span><span id="aVal" class="text-indigo-300">2.0</span></label>
+            <input type="range" id="sliderA" min="-5" max="5" step="0.01" value="2.0" class="w-full" oninput="updateParam('a', this.value)" aria-label="パラメータa">
+          </div>
+          <div>
+            <label class="text-xs text-gray-400 flex justify-between"><span>b</span><span id="bVal" class="text-indigo-300">-2.0</span></label>
+            <input type="range" id="sliderB" min="-5" max="5" step="0.01" value="-2.0" class="w-full" oninput="updateParam('b', this.value)" aria-label="パラメータb">
+          </div>
+          <div>
+            <label class="text-xs text-gray-400 flex justify-between"><span>c</span><span id="cVal" class="text-indigo-300">0.3</span></label>
+            <input type="range" id="sliderC" min="-5" max="5" step="0.01" value="0.3" class="w-full" oninput="updateParam('c', this.value)" aria-label="パラメータc">
+          </div>
+          <div>
+            <label class="text-xs text-gray-400 flex justify-between"><span>反復回数</span><span id="iterVal" class="text-indigo-300">500K</span></label>
+            <input type="range" id="sliderIter" min="1" max="50" step="1" value="5" class="w-full" oninput="updateIter(this.value)" aria-label="反復回数">
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-gray-900 rounded-xl p-3 border border-gray-800">
+        <h2 class="text-xs font-semibold text-indigo-300 mb-2">カラースキーム</h2>
+        <div class="grid grid-cols-2 gap-1">
+          <button onclick="setScheme('heatmap')" id="btn-heatmap" class="text-xs py-1 rounded bg-indigo-700 hover:bg-indigo-600">ヒートマップ</button>
+          <button onclick="setScheme('rainbow')" id="btn-rainbow" class="text-xs py-1 rounded bg-gray-700 hover:bg-gray-600">レインボー</button>
+          <button onclick="setScheme('monochrome')" id="btn-monochrome" class="text-xs py-1 rounded bg-gray-700 hover:bg-gray-600">モノクロ</button>
+          <button onclick="setScheme('ocean')" id="btn-ocean" class="text-xs py-1 rounded bg-gray-700 hover:bg-gray-600">オーシャン</button>
+        </div>
+      </div>
+
+      <div class="bg-gray-900 rounded-xl p-3 border border-gray-800">
+        <h2 class="text-xs font-semibold text-indigo-300 mb-2">アクション</h2>
+        <div class="space-y-2">
+          <button onclick="draw()" class="w-full text-xs bg-indigo-700 hover:bg-indigo-600 py-2 rounded">描画</button>
+          <label class="flex items-center gap-2 text-xs text-gray-400 cursor-pointer">
+            <input type="checkbox" id="autoAnimate" class="accent-indigo-500" onchange="toggleAnimate(this.checked)">
+            自動アニメーション
+          </label>
+          <button onclick="resetParams()" class="w-full text-xs bg-gray-700 hover:bg-gray-600 py-2 rounded">リセット</button>
+          <button onclick="exportPNG()" class="w-full text-xs bg-green-800 hover:bg-green-700 py-2 rounded">PNG出力</button>
+        </div>
+        <div id="statusMsg" class="text-xs text-gray-500 mt-2 text-center"></div>
+      </div>
+    </div>
+
+    <!-- Canvas -->
+    <div class="flex-1">
+      <canvas id="canvas" class="rounded-xl border border-gray-800 w-full" style="max-width:700px;aspect-ratio:1;display:block;margin:auto;"></canvas>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let CW = 700, CH = 700;
+canvas.width = CW; canvas.height = CH;
+
+let params = { a: 2.0, b: -2.0, c: 0.3 };
+let iterations = 500000;
+let scheme = 'heatmap';
+let animHandle = null;
+let driftDir = { a: 1, b: -1, c: 1 };
+
+function updateParam(p, v) {
+  params[p] = parseFloat(v);
+  document.getElementById(p + 'Val').textContent = parseFloat(v).toFixed(2);
+}
+function updateIter(v) {
+  iterations = parseInt(v) * 100000;
+  const labels = {1:'100K',2:'200K',3:'300K',5:'500K',10:'1M',20:'2M',50:'5M'};
+  document.getElementById('iterVal').textContent = labels[v] || (v + '00K');
+}
+function setScheme(s) {
+  scheme = s;
+  document.querySelectorAll('[id^=btn-]').forEach(b => b.className = 'text-xs py-1 rounded bg-gray-700 hover:bg-gray-600');
+  document.getElementById('btn-' + s).className = 'text-xs py-1 rounded bg-indigo-700 hover:bg-indigo-600';
+}
+function resetParams() {
+  params = { a: 2.0, b: -2.0, c: 0.3 };
+  document.getElementById('sliderA').value = 2.0;
+  document.getElementById('sliderB').value = -2.0;
+  document.getElementById('sliderC').value = 0.3;
+  document.getElementById('aVal').textContent = '2.00';
+  document.getElementById('bVal').textContent = '-2.00';
+  document.getElementById('cVal').textContent = '0.30';
+  draw();
+}
+
+function getColor(density, maxDensity) {
+  const t = Math.pow(density / maxDensity, 0.4);
+  if (scheme === 'heatmap') {
+    if (t < 0.33) return [0, Math.floor(t * 3 * 255), Math.floor(t * 3 * 100)];
+    if (t < 0.66) { const u = (t - 0.33) * 3; return [Math.floor(u * 255), 255, Math.floor((1 - u) * 100)]; }
+    const u = (t - 0.66) * 3;
+    return [255, Math.floor((1 - u * 0.5) * 255), Math.floor(u * 100)];
+  }
+  if (scheme === 'rainbow') {
+    const h = t * 360;
+    const [r,g,b] = hsvToRgb(h, 1, 1);
+    return [r, g, b];
+  }
+  if (scheme === 'monochrome') {
+    const v = Math.floor(t * 255);
+    return [v, v, v];
+  }
+  if (scheme === 'ocean') {
+    return [Math.floor(t * 30), Math.floor(t * 100 + 50), Math.floor(t * 200 + 55)];
+  }
+  return [255, 255, 255];
+}
+
+function hsvToRgb(h, s, v) {
+  const i = Math.floor(h / 60) % 6;
+  const f = h / 60 - Math.floor(h / 60);
+  const p = v * (1 - s), q = v * (1 - f * s), t2 = v * (1 - (1 - f) * s);
+  const combos = [[v,t2,p],[q,v,p],[p,v,t2],[p,q,v],[t2,p,v],[v,p,q]];
+  return combos[i].map(c => Math.round(c * 255));
+}
+
+let renderJob = null;
+function draw() {
+  if (renderJob) { renderJob.cancelled = true; }
+  const job = { cancelled: false };
+  renderJob = job;
+  document.getElementById('statusMsg').textContent = '計算中...';
+  setTimeout(() => doRender(job), 10);
+}
+
+function doRender(job) {
+  if (job.cancelled) return;
+  const { a, b, c } = params;
+  const N = iterations;
+  const CHUNK = 50000;
+
+  // Bounds estimation pass (sample)
+  let sx = 0, sy = 0;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < 10000; i++) {
+    const nx = sy - Math.sign(sx) * Math.sqrt(Math.abs(b * sx - c));
+    const ny = a - sx;
+    sx = nx; sy = ny;
+    if (i > 100) {
+      if (sx < minX) minX = sx; if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy; if (sy > maxY) maxY = sy;
+    }
+  }
+  const margin = 0.1;
+  const rangeX = (maxX - minX) * (1 + margin);
+  const rangeY = (maxY - minY) * (1 + margin);
+  const scale = Math.min(CW / rangeX, CH / rangeY) * 0.9;
+  const offX = CW / 2 - (minX + maxX) / 2 * scale;
+  const offY = CH / 2 + (minY + maxY) / 2 * scale;
+
+  const density = new Float32Array(CW * CH);
+  let x = 0, y = 0;
+  let chunks = 0;
+
+  function processChunk() {
+    if (job.cancelled) return;
+    const end = Math.min((chunks + 1) * CHUNK, N);
+    for (let i = chunks * CHUNK; i < end; i++) {
+      const nx = y - Math.sign(x) * Math.sqrt(Math.abs(b * x - c));
+      const ny = a - x;
+      x = nx; y = ny;
+      const px = Math.floor(x * scale + offX);
+      const py = Math.floor(-y * scale + offY);
+      if (px >= 0 && px < CW && py >= 0 && py < CH) {
+        density[py * CW + px]++;
+      }
+    }
+    chunks++;
+
+    if (end < N) {
+      requestAnimationFrame(processChunk);
+    } else {
+      if (job.cancelled) return;
+      // Render to canvas
+      let maxD = 0;
+      for (let i = 0; i < density.length; i++) if (density[i] > maxD) maxD = density[i];
+
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, CW, CH);
+      const imgData = ctx.createImageData(CW, CH);
+      const data = imgData.data;
+      for (let i = 0; i < density.length; i++) {
+        if (density[i] > 0) {
+          const [r, g, b2] = getColor(density[i], maxD);
+          data[i*4] = r; data[i*4+1] = g; data[i*4+2] = b2; data[i*4+3] = 255;
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+      document.getElementById('statusMsg').textContent = `完了 (${(N/1000).toFixed(0)}K 点)`;
+    }
+  }
+  processChunk();
+}
+
+function toggleAnimate(on) {
+  if (on) {
+    function step() {
+      params.a += 0.005 * driftDir.a;
+      params.b += 0.003 * driftDir.b;
+      params.c += 0.004 * driftDir.c;
+      if (Math.abs(params.a) > 3.5) driftDir.a *= -1;
+      if (Math.abs(params.b) > 3.5) driftDir.b *= -1;
+      if (Math.abs(params.c) > 2) driftDir.c *= -1;
+      document.getElementById('sliderA').value = params.a;
+      document.getElementById('sliderB').value = params.b;
+      document.getElementById('sliderC').value = params.c;
+      document.getElementById('aVal').textContent = params.a.toFixed(2);
+      document.getElementById('bVal').textContent = params.b.toFixed(2);
+      document.getElementById('cVal').textContent = params.c.toFixed(2);
+      draw();
+      animHandle = setTimeout(step, 1500);
+    }
+    step();
+  } else {
+    clearTimeout(animHandle);
+  }
+}
+
+function exportPNG() {
+  const a = document.createElement('a');
+  a.download = `hopalong-${params.a.toFixed(2)}-${params.b.toFixed(2)}-${params.c.toFixed(2)}.png`;
+  a.href = canvas.toDataURL();
+  a.click();
+}
+
+draw();
+</script>
+</body>
+</html>
